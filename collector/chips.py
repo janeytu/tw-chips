@@ -822,6 +822,9 @@ def main():
                 save_day(x, st, ex)
         SOURCES.clear()
 
+    if days and days[-1] != d and days[-1].strftime("%Y%m%d") + ".json" not in day_files():
+        print("%s 沒有交易資料，改抓最近一個交易日 %s。" % (d, days[-1]))    # 例如半夜或假日手動更新
+        d = days[-1]
     if not days or days[-1] != d:
         print("%s 不是交易日或資料還沒出來，保留上一次的結果。" % d)
         meta["checked_at"] = now.isoformat(timespec="minutes")
