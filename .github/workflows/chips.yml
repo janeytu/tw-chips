@@ -10,6 +10,10 @@ on:
         description: '分點即時查詢：填股票或權證代號（逗號分隔，最多 20 檔）。留空 = 完整更新'
         required: false
         default: ''
+      date:
+        description: '重抓指定日期（YYYYMMDD）。留空 = 今天；今天沒資料會自動改抓最近一個交易日'
+        required: false
+        default: ''
       backfill:
         description: '補抓前 N 個交易日的歷史（第一次建議填 20，之後填 0）'
         required: false
@@ -51,9 +55,12 @@ jobs:
           BRANCH_CAP: '40'        # 每日自動掃分點的檔數上限
           CODES: ${{ github.event.inputs.codes }}
           BACKFILL: ${{ github.event.inputs.backfill }}
+          DAY: ${{ github.event.inputs.date }}
         run: |
           if [ -n "$CODES" ]; then
             python collector/chips.py --codes "$CODES"
+          elif [ -n "$DAY" ]; then
+            python collector/chips.py --date "$DAY" --backfill "${BACKFILL:-0}"
           else
             python collector/chips.py --backfill "${BACKFILL:-0}"
           fi
