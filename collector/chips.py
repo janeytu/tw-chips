@@ -433,13 +433,14 @@ def collect_lists(d, extra):
                 kv = {k: str(v).strip() for k, v in o.items()}
                 code = next((v for k, v in kv.items() if "Code" in k or "代號" in k), "")
                 name = next((v for k, v in kv.items() if "Name" in k or "名稱" in k), "")
-                date = next((v for k, v in kv.items() if k in ("Date", "日期") or "公布" in k), "")
+                date = next((v for k, v in kv.items() if "Date" in k or "日期" in k or "公布" in k), "")
                 per = next((v for k, v in kv.items() if "Period" in k or "起迄" in k or "期間" in k), "")
-                why = next((v for k, v in kv.items() if "Reason" in k or "Information" in k or "原因" in k or "條件" in k), "")
+                why = next((v for k, v in kv.items() if "Reason" in k or "Information" in k or "原因" in k or "條件" in k or "資訊" in k or "事項" in k), "")
                 if not is_stock(code):
                     continue
                 if kind == "notice":
-                    target.append({"code": code, "name": name, "m": "上櫃", "date": roc(date), "times": "", "why": re.sub(r"\s+", " ", why)[:160]})
+                    target.append({"code": code, "name": name, "m": "上櫃", "date": roc(date) or d.isoformat(), "times": "",
+                                   "why": re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", why))[:160]})
                 else:
                     span = re.findall(r"(\d{2,3})/?(\d{2})/?(\d{2})", per)
                     dd = ["%d-%s-%s" % (int(x[0]) + 1911, x[1], x[2]) for x in span]
@@ -579,7 +580,7 @@ def anomalies(stocks, extra, hist):
             n = streak(code, key, 1 if net > 0 else -1)
             big = (share >= 15 and abs(net) >= 500) if key == "t" else (share >= 25 and abs(net) >= 2000)
             high = (share >= 30 and abs(net) >= 2000) if key == "t" else (share >= 40 and abs(net) >= 5000)
-            if big or n >= 5:
+            if big or (n >= 5 and abs(net) >= 300 and share >= 5):
                 sev = 3 if high or n >= 8 else 2
                 act = "買超" if net > 0 else "賣超"
                 txt = "%s今天%s %s 張，佔當日成交量 %s%%" % (who, act, fmt(abs(net)), fmt(share, 1))
