@@ -131,15 +131,21 @@ def put(stocks, code, **kw):
 
 
 def run(sid, name, mkt, url, fn):
-    """包一層：單一來源掛掉只記錄，不影響其他來源。"""
-    try:
-        j = get_json(url)
-        if isinstance(j, dict) and "stat" in j and not ok(j):
-            return src(sid, name, mkt, url, "無資料", 0, "", str(j.get("stat"))[:40])
-        rows = fn(j)
-        src(sid, name, mkt, url, "正常" if rows else "無資料", rows or 0, "")
-    except Exception as e:
-        src(sid, name, mkt, url, "失敗", 0, "", str(e)[:80])
+    """包一層：單一來源掛掉只記錄，不影響其他來源。url 可以是多個候選網址，依序試到有資料為止。"""
+    urls, last = (url if isinstance(url, list) else [url]), None
+    for u in urls:
+        try:
+            j = get_json(u)
+            if isinstance(j, dict) and "stat" in j and not ok(j):
+                last = (u, "無資料", str(j.get("stat"))[:40])
+                continue
+            rows = fn(j)
+            if rows:
+                return src(sid, name, mkt, u, "正常", rows, "")
+            last = (u, "無資料", "")
+        except Exception as e:
+            last = last if last and last[1] == "無資料" else (u, "失敗", str(e)[:80])
+    src(sid, name, mkt, last[0], last[1], 0, "", last[2])
 
 
 # ---------------- 各來源 ----------------
@@ -256,7 +262,9 @@ def collect_day(d, stocks, extra, light=False):
             n += put(stocks, r[0], dv=lots(r[iv]))
         return n
     run("twse_dt", "當日沖銷交易標的及成交量值 TWTB4U", "上市", T + "/dayTrading/TWTB4U?date=%s&selectType=All&response=json" % ymd, daytrade)
-    run("tpex_dt", "現股當沖交易統計", "上櫃", P + "/intraday/stat?date=%s&response=json" % sl, daytrade)
+    run("tpex_dt", "現股當沖交易統計", "上櫃", [P + "/intraday/stat?type=Daily&date=%s&response=json" % sl,
+                                              P + "/intraday/stat?type=Daily&date=%s&id=&response=json" % sl,
+                                              P + "/intraday/stat?date=%s&response=json" % sl], daytrade)
 
     # 外資持股比率
     def qfii(j):
@@ -297,7 +305,9 @@ def collect_day(d, stocks, extra, light=False):
             return n
         return fn
     run("twse_block", "鉅額交易日成交資訊 BFIAUU", "上市", T + "/block/BFIAUU?date=%s&selectType=S&response=json" % ymd, block("上市"))
-    run("tpex_block", "鉅額交易日成交資訊", "上櫃", P + "/afterTrading/blockTrading?date=%s&response=json" % sl, block("上櫃"))
+    run("tpex_block", "鉅額交易日成交資訊", "上櫃", [P + "/block/day?date=%s&response=json" % sl,
+                                                P + "/afterTrading/block?date=%s&response=json" % sl,
+                                                P + "/block/daily?date=%s&response=json" % sl], block("上櫃"))
 
     # 當沖券差（應付現股當日沖銷券差借券）：來源一次給整個月，只挑當天的列，同一檔加總
     roc = "%d/%02d/%02d" % (d.year - 1911, d.month, d.day)
@@ -411,6 +421,8 @@ def collect_lists(d, extra):
     def tp_generic(target, kind):
         def fn(j):
             n = 0
+            if isinstance(j, dict):                      # 新版網站格式：轉成一列一個 dict
+                j = [dict(zip(f, r)) for _, f, data in tables(j) for r in data]
             for o in j if isinstance(j, list) else []:
                 kv = {k: str(v).strip() for k, v in o.items()}
                 code = next((v for k, v in kv.items() if "Code" in k or "代號" in k), "")
@@ -430,7 +442,8 @@ def collect_lists(d, extra):
                 n += 1
             return n
         return fn
-    run("tpex_notice", "上櫃注意股資訊", "上櫃", "https://www.tpex.org.tw/openapi/v1/tpex_attention_information", tp_generic(notice, "notice"))
+    run("tpex_notice", "上櫃注意股資訊", "上櫃", ["https://www.tpex.org.tw/openapi/v1/tpex_attention_information",
+         P + "/bulletin/attention?startDate=%s&endDate=%s&response=json" % (d.strftime("%Y/%m/%d"), d.strftime("%Y/%m/%d"))], tp_generic(notice, "notice"))
     run("tpex_punish", "上櫃處置股資訊", "上櫃", "https://www.tpex.org.tw/openapi/v1/tpex_disposal_information", tp_generic(punish, "punish"))
     extra["notice"], extra["punish"] = notice, punish
 
@@ -558,9 +571,10 @@ def anomalies(stocks, extra, hist):
                 continue
             share = abs(net) / v * 100
             n = streak(code, key, 1 if net > 0 else -1)
-            big = (share >= 10 and abs(net) >= 300) if key == "t" else (share >= 20 and abs(net) >= 1000)
+            big = (share >= 15 and abs(net) >= 500) if key == "t" else (share >= 25 and abs(net) >= 2000)
+            high = (share >= 30 and abs(net) >= 2000) if key == "t" else (share >= 40 and abs(net) >= 5000)
             if big or n >= 5:
-                sev = 3 if share >= (20 if key == "t" else 35) or n >= 8 else 2
+                sev = 3 if high or n >= 8 else 2
                 act = "買超" if net > 0 else "賣超"
                 txt = "%s今天%s %s 張，佔當日成交量 %s%%" % (who, act, fmt(abs(net)), fmt(share, 1))
                 if n >= 3:
