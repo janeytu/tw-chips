@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>台股籌碼異狀觀察</title>
+<meta name="claude:search" content="台股上市與上櫃籌碼異狀觀察頁。依嚴重度列出法人、融資融券、借券、當沖、鉅額交易、注意處置、外資持股與權證的異狀，附白話判讀；可查個股籌碼歷史、借券成交明細、券商分點買賣超與分點圖鑑，並維護關注清單。表格式儀表板，漲紅跌綠。">
+<style>
+:root{--up:#d0312d;--dn:#0b8a4b;--ink:#1c2024;--mut:#667085;--line:#e4e7ec;--bg:#f6f7f9;--card:#fff;--acc:#2b5cd9;--s3:#b42318;--s2:#b54708;--s1:#475467}
+*{box-sizing:border-box}body{margin:0;font:14px/1.55 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;position:sticky;top:0;z-index:5}
+h1{font-size:17px;margin:0 12px 0 0;display:inline}.sub{color:var(--mut);font-size:12px}
+nav{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}nav button{border:0;background:none;padding:6px 12px;border-radius:6px;font:inherit;cursor:pointer;color:var(--mut)}
+nav button.on{background:var(--ink);color:#fff}main{padding:14px 16px;max-width:1280px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.up{color:var(--up)}.dn{color:var(--dn)}.mut{color:var(--mut)}.r{text-align:right}.b{font-weight:600}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:5px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:600;color:var(--mut);font-size:12px;text-align:right;position:sticky;top:0;background:var(--card)}th.l,td.l{text-align:left}td{text-align:right}
+.wrap{overflow:auto;max-height:70vh}.chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 10px;margin:0 6px 6px 0;cursor:pointer;background:var(--card);font-size:13px}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}.tag{display:inline-block;font-size:11px;border-radius:4px;padding:0 6px;margin-right:4px;border:1px solid}
+.sev3{color:var(--s3);border-color:var(--s3);background:#fef3f2}.sev2{color:var(--s2);border-color:var(--s2);background:#fffaeb}.sev1{color:var(--s1);border-color:#d0d5dd;background:#f9fafb}
+.fact{color:#175cd3;border-color:#b2ddff;background:#eff8ff}.lore{color:#6941c6;border-color:#d9d6fe;background:#f4f3ff}.infer{color:#93370d;background:#fffaeb;border-left:3px solid #f79009;padding:2px 8px;white-space:normal;font-size:12.5px}
+.src{font-size:11.5px;color:var(--mut);margin-top:6px}.src a{color:var(--mut)}a{color:var(--acc)}
+input,select{font:inherit;padding:6px 8px;border:1px solid #d0d5dd;border-radius:6px}button.act{font:inherit;padding:6px 12px;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:6px;cursor:pointer}
+button.ghost{font:inherit;padding:3px 8px;border:1px solid #d0d5dd;background:#fff;border-radius:6px;cursor:pointer}
+.an{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:start}.an .t{font-weight:600}.an .x{grid-column:2/4;white-space:normal}
+.sig{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+.facts span{display:inline-block;background:#f2f4f7;border-radius:4px;padding:0 6px;margin:2px 4px 0 0;font-size:12px}
+.note{background:#fffaeb;border:1px solid #fedf89;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px}
+.demo{background:#7a271a;color:#fff;text-align:center;padding:4px;font-size:13px}.bar{display:inline-block;height:8px;vertical-align:middle;border-radius:2px;margin-left:4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:820px){.grid2{grid-template-columns:1fr}}
+</style></head><body>
+<div id="demo"></div>
+<header><h1>台股籌碼異狀觀察</h1><span class="sub" id="stamp">載入中…</span>
+<nav id="nav"></nav></header><main id="main"></main>
+<script>
+/* ===== 設定：data 是資料檔位置；api 是即時查詢代理（有才填）；repo 是 GitHub 存放庫（手動更新連結用） ===== */
+const CFG = Object.assign({data:"data/", api:"", repo:"", workflow:"chips.yml"}, window.CHIPS_CFG||{});
+const EMBED = window.CHIPS_EMBED || null;
+const COLS = ["n","m","c","ch","pc","v","f","t","d","h","i","mb","mp","sb","sp","lb","lp","ls","lr","dv","q","wc","wp","sd"];
+const $ = s => document.querySelector(s), esc = s => String(s??"").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const cache = {};
+async function J(path){
+  if (path in cache) return cache[path];
+  let v = null;
+  if (EMBED) v = EMBED[path] ?? null;
+  else { try { const r = await fetch(CFG.data + path + (CFG.bust===false ? "" : "?t=" + encodeURIComponent(S.meta?.updated_at||Date.now()))); if (r.ok) v = await r.json(); } catch(e){} }
+  return cache[path] = v;
+}
+const S = {meta:null, day:null, an:null, idx:null, company:null, tab:"an", code:"", bcode:"", bn:"1"};
+const fmt = (x, d=0) => x==null||isNaN(x) ? "—" : Number(x).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+const cls = x => x>0 ? "up" : x<0 ? "dn" : "";
+const sg = (x, d=0) => x==null ? "—" : `<span class="${cls(x)}">${x>0?"+":""}${fmt(x,d)}</span>`;
+const rec = (code, row) => row ? Object.fromEntries(COLS.map((k,i)=>[k,row[i]])) : null;
+const stock = code => rec(code, S.day?.rows?.[code]);
+function watch(){ try { return JSON.parse(localStorage.getItem("chips_watch")||"[]"); } catch(e){ return S._w||[]; } }
+function setWatch(a){ S._w=a; try { localStorage.setItem("chips_watch", JSON.stringify(a)); } catch(e){} }
+function toggleWatch(c){ const w=watch(); setWatch(w.includes(c)? w.filter(x=>x!==c) : w.concat(c)); render(); }
+const star = c => `<button class="ghost" data-w="${c}" title="加入／移出關注清單">${watch().includes(c)?"★":"☆"}</button>`;
+const SRCNAME = () => Object.fromEntries((S.meta?.sources||[]).map(s=>[s.id,s]));
+function srcLine(ids, date){ const m=SRCNAME(); return `<div class="src">來源：${ids.map(i=>m[i]?`<a href="${esc(m[i].url)}" target="_blank" rel="noopener">${m[i].mkt==="上市"?"證交所":m[i].mkt==="上櫃"?"櫃買中心":"證交所"}・${esc(m[i].name)}</a>`:i).join("、")}｜資料日 ${date||S.meta?.date||"—"}</div>`; }
+
+/* ===== 分點圖鑑：六類。kind=事實 可以查證；kind=市場標籤 是市場慣稱，不是事實；推測一律另外標示 ===== */
+const HQ = n => n.split("-")[0].trim(), isHQ = n => !n.includes("-");
+const ATLAS = [
+ {id:"foreign", name:"外資窗口", kind:"事實", test:n=>/美林|摩根|高盛|瑞銀|花旗環球|匯豐|麥格理|野村|法銀巴黎|法國興業|德意志|瑞士信貸|大和國泰|巴克萊|聯昌|星展|里昂/.test(n),
+  what:"外資券商在台分公司。外資法人（長線基金、避險基金、外資自營）多半從這些券商下單。", infer:"外資法人買賣；但同一個窗口混有長線基金、避險基金、ETF 申贖與外資自營的套利避險，無法從分點分辨是哪一種。"},
+ {id:"gov", name:"官股八大行庫", kind:"事實", test:n=>/^(臺銀|台銀|土銀|合庫|第一金|華南永昌|彰銀|兆豐|臺企銀|台企銀)/.test(n),
+  what:"臺銀、土銀、合庫、第一金、華南、彰銀、兆豐、臺企銀旗下的證券商。", infer:"大跌時同步買超常被解讀為政策性買盤；但這些券商也有大量一般客戶與自營部位，單日買超不等於官方進場。"},
+ {id:"swing", name:"隔日沖明星分點", kind:"市場標籤", list:["凱基-台北","富邦-建國","元大-土城永寧","群益金鼎-大安","凱基-松山"], test(n){return this.list.includes(n)},
+  what:"市場與媒體常點名的短線大戶分點（今天大買、隔天賣）。名單是市場慣稱，不是官方資料，會隨時間換人，可自行增刪。", infer:"若是隔日沖買盤，隔天開盤容易出現同一分點的賣壓；要看隔天是否真的賣出才能確認。"},
+ {id:"warrant", name:"權證發行商造市避險", kind:"事實", test:n=>isHQ(n)&&/^(元大|凱基|群益金鼎|統一|富邦|永豐金|國泰|元富|兆豐|中國信託|康和|國票|第一金|華南永昌|台新)$/.test(n),
+  what:"有發行權證的券商「總公司」帳。事實只到「這是發行商總公司」為止。", infer:"總公司帳的買賣可能包含權證造市的避險部位（投資人買認購 → 發行商買現股避險）；需對照當日權證成交與自營商避險買賣超。"},
+ {id:"retail", name:"散戶集中", kind:"市場標籤", test:n=>isHQ(n)&&/^(富邦|國泰|永豐金|新光|玉山)$/.test(n),
+  what:"網路下單戶數多、被市場當成散戶指標的總公司帳。屬市場慣稱。", infer:"買超多半是分散的小額買單，籌碼較不集中；同一帳也可能含權證避險，兩種身分會重疊。"},
+ {id:"local", name:"地緣分點", kind:"資料比對", test:(n,code)=>{const a=S.company?.[code]; const s=n.split("-")[1]; return !!(a&&s&&s.length>=2&&a.includes(s.replace(/分公司$/,"").slice(0,2)));},
+  what:"分點名稱裡的地名，和公司登記地址相符（例如公司在竹科、分點是「○○-竹科」）。純屬名稱比對。", infer:"可能是公司派、員工或在地大戶；地名相符也可能只是巧合。"}
+];
+const tagsOf = (name, code) => { const n = name.replace(/證券$/, ""); return ATLAS.filter(a => a.test(n, code)); };   // 來源把總公司寫成「元大證券」
+
+/* ===== 各分頁 ===== */
+const TABS = [["an","異狀通報"],["mk","市場排行"],["st","個股籌碼"],["br","分點追蹤"],["wl","關注清單"],["sys","資料狀態"]];
+const TYPES = ["法人","融資融券","借券","當沖","鉅額交易","券差","處置","注意股","外資持股","權證"];
+S.fsev = new Set([3,2,1]); S.ftype = new Set(); S.fwl = false; S.metric = "f";
+
+function anGroups(){
+  const by = new Map();
+  for (const a of (S.an?.items||[])) { if (!by.has(a.code)) by.set(a.code, []); by.get(a.code).push(a); }
+  return [...by.values()].map(items => ({ code: items[0].code, name: items[0].name, m: items[0].m, c: items[0].c, pc: items[0].pc,
+    sev: Math.max(...items.map(x=>x.sev)), types: [...new Set(items.map(x=>x.type))], items: items.slice().sort((x,y)=>y.sev-x.sev) }));
+}
+function vAn(){
+  // 每檔股票一張卡：當天觸發的訊號全部列在同一張裡，卡片嚴重度取其中最高的一項
+  const strip = t => t.replace(/（這檔今天同時觸發[^）]*）$/, ""), sevName = {3:"高",2:"中",1:"低"};
+  const all = anGroups(), cnt = s => all.filter(g=>g.sev===s).length;
+  const groups = all.filter(g => S.fsev.has(g.sev) && (!S.ftype.size || g.types.some(t=>S.ftype.has(t))) && (!S.fwl || watch().includes(g.code)))
+    .sort((a,b) => b.sev-a.sev || b.types.length-a.types.length || b.items.length-a.items.length || a.code.localeCompare(b.code));
+  return `<div class="card"><div>嚴重度：${[3,2,1].map(s=>`<span class="chip ${S.fsev.has(s)?"on":""}" data-sev="${s}">${sevName[s]}（${cnt(s)} 檔）</span>`).join("")}
+   <span class="chip ${S.fwl?"on":""}" data-fwl="1">只看關注清單</span></div>
+   <div>類別：${TYPES.map(t=>`<span class="chip ${S.ftype.has(t)?"on":""}" data-type="${t}">${t}</span>`).join("")}</div>
+   <div class="sub">每檔股票只出現一次，當天發生的訊號都列在同一張卡裡；卡片的嚴重度取其中最高的一項，同時觸發越多類的排越前面。「白話」是通用判讀，不是買賣建議。普通股、日成交量 300 張以上才列入；門檻見「資料狀態」。</div></div>` +
+  (groups.length ? groups.map(g=>`<div class="card"><div class="an"><div><span class="tag sev${g.sev}">${sevName[g.sev]}</span></div>
+   <div class="t"><a href="#" data-go="${g.code}">${g.code} ${esc(g.name)}</a> <span class="mut">${g.m}</span>　${g.types.map(t=>`<span class="tag sev1">${t}</span>`).join("")}<span class="mut" style="font-weight:400">${g.items.length} 項訊號${g.types.length>=3?"・"+g.types.length+" 類同時觸發":""}</span></div>
+   <div>${fmt(g.c,2)} ${sg(g.pc,2)}% ${star(g.code)} <a href="#" data-br="${g.code}">分點</a></div></div>
+   ${g.items.map(a=>`<div class="sig"><div><span class="tag sev${a.sev}">${sevName[a.sev]}</span><span class="tag sev1">${a.type}</span><b>${esc(a.title)}</b></div>
+     <div style="white-space:normal">${esc(strip(a.text))}</div><div class="facts">${Object.entries(a.facts||{}).filter(([k,v])=>v!=null).map(([k,v])=>`<span>${esc(k)} ${typeof v==="number"?fmt(v,Number.isInteger(v)?0:1):esc(v)}</span>`).join("")}</div>${srcLine(a.src, S.an.date)}</div>`).join("")}</div>`).join("")
+   : `<div class="card mut">這個篩選條件下沒有異狀。</div>`);
+}
+const METRICS = {
+ f:["外資買賣超（張）",s=>s.f,["inst"]], t:["投信買賣超（張）",s=>s.t,["inst"]], d:["自營商自行買賣（張）",s=>s.d,["inst"]], h:["自營商避險（張）",s=>s.h,["inst"]],
+ mchg:["融資增減（張）",s=>s.mb!=null&&s.mp!=null?s.mb-s.mp:null,["margin"]], schg:["融券增減（張）",s=>s.sb!=null&&s.sp!=null?s.sb-s.sp:null,["margin"]],
+ ratio:["券資比（%）",s=>s.mb>=100&&s.sb!=null?s.sb/s.mb*100:null,["margin"]], ls:["借券賣出（張）",s=>s.ls,["sbl"]], lchg:["借券賣出餘額增減（張）",s=>s.lb!=null&&s.lp!=null?s.lb-s.lp:null,["sbl"]],
+ dt:["當沖比（%，成交 1000 張以上）",s=>s.v>=1000&&s.dv!=null?s.dv/s.v*100:null,["dt"]], gap:["當沖券差（張）",s=>s.sd,["gap"]], q:["外資持股比率（%）",s=>s.q,["qfii"]],
+ wc:["認購權證成交金額（萬元，依標的）",s=>s.wc?s.wc/1e4:null,["wc"]], wp:["認售權證成交金額（萬元，依標的）",s=>s.wp?s.wp/1e4:null,["wp"]]
+};
+function vMk(){
+  const [label, fn, src] = METRICS[S.metric];
+  const all = Object.keys(S.day?.rows||{}).map(c=>({c, s:stock(c)})).map(o=>({...o, v:fn(o.s)})).filter(o=>o.v!=null&&/^\d{4}$/.test(o.c));
+  const top = [...all].sort((a,b)=>b.v-a.v).slice(0,30), bot = [...all].sort((a,b)=>a.v-b.v).slice(0,30);
+  const signed = ["f","t","d","h","mchg","schg","lchg"].includes(S.metric), dec = ["ratio","dt","q"].includes(S.metric)?1:0;
+  const tb = (rows, title) => `<div class="card"><div class="b">${title}</div><div class="wrap"><table><tr><th class="l">代號</th><th class="l">名稱</th><th>收盤</th><th>漲跌%</th><th>成交量(張)</th><th>${label}</th><th></th></tr>${rows.map(o=>`<tr><td class="l"><a href="#" data-go="${o.c}">${o.c}</a></td><td class="l">${esc(o.s.n)} <span class="mut">${o.s.m}</span></td><td>${fmt(o.s.c,2)}</td><td>${sg(o.s.pc,2)}</td><td>${fmt(o.s.v)}</td><td class="b">${signed?sg(o.v,dec):fmt(o.v,dec)}</td><td>${star(o.c)}</td></tr>`).join("")}</table></div></div>`;
+  const srcIds = src.flatMap(x => x==="wc"||x==="wp" ? ["twse_"+x] : ["twse_"+x, "tpex_"+x]);
+  const gaps = S.day?.shortfall||[], gsum = m => gaps.filter(g=>g.m===m).reduce((a,g)=>a+g.lots,0);
+  const gapCard = `<div class="card"><div class="b">當沖券差（${gaps.length} 檔；上市 ${fmt(gsum("上市"))} 張、上櫃 ${fmt(gsum("上櫃"))} 張）</div>
+    <div class="sub">現股當沖先賣後、當天沒買回來的張數，由券商代借券交割（應付現股當日沖銷券差）。同一檔多筆已加總。</div>
+    <div class="wrap" style="max-height:46vh"><table><tr><th class="l">代號</th><th class="l">名稱</th><th class="l">市場</th><th>收盤</th><th>漲跌%</th><th>券差(張)</th><th>佔成交量%</th><th>最高費率%</th><th>加權平均費率%</th><th>筆數</th><th></th></tr>
+    ${gaps.map(g=>{const s=stock(g.code)||{}; return `<tr><td class="l"><a href="#" data-go="${g.code}">${g.code}</a></td><td class="l">${esc(g.name)}</td><td class="l mut">${g.m}</td><td>${fmt(s.c,2)}</td><td>${sg(s.pc,2)}</td><td class="b">${fmt(g.lots)}</td><td>${s.v?fmt(g.lots/s.v*100,2):"—"}</td><td>${fmt(g.max,2)}</td><td>${fmt(g.avg,2)}</td><td>${g.n}</td><td>${star(g.code)}</td></tr>`}).join("")||`<tr><td colspan=11 class="l mut">今天沒有券差資料</td></tr>`}</table></div>${srcLine(["twse_gap","tpex_gap"])}</div>`;
+  const blocks = (S.day?.blocks||[]), pun = (S.day?.punish||[]).filter(p=>p.from&&p.from<=S.day.date&&S.day.date<=(p.to||"9999")), noti = (S.day?.notice||[]).filter(n=>n.date===S.day.date);
+  return `<div class="card">排行指標：<select id="metric">${Object.entries(METRICS).map(([k,v])=>`<option value="${k}" ${k===S.metric?"selected":""}>${v[0]}</option>`).join("")}</select>
+    <span class="sub">　全市場上市＋上櫃普通股，各取前 30。</span>${srcLine(srcIds)}</div>
+   <div class="grid2">${tb(top, signed?"買超／增加最多":"最高")}${signed?tb(bot,"賣超／減少最多"):tb(bot,"最低")}</div>${gapCard}
+   <div class="grid2"><div class="card"><div class="b">鉅額交易（${blocks.length} 筆）</div><div class="wrap"><table><tr><th class="l">代號</th><th class="l">名稱</th><th class="l">交易別</th><th>成交價</th><th>較收盤</th><th>張數</th><th>金額(億)</th></tr>
+     ${blocks.map(b=>{const s=stock(b.code); const g=s?.c&&b.px?(b.px/s.c-1)*100:null; return `<tr><td class="l"><a href="#" data-go="${b.code}">${b.code}</a></td><td class="l">${esc(b.name)}</td><td class="l">${esc(b.type)}</td><td>${fmt(b.px,2)}</td><td>${sg(g,1)}%</td><td>${fmt(b.lots)}</td><td>${fmt(b.amt/1e8,2)}</td></tr>`}).join("")||`<tr><td colspan=7 class="l mut">今日沒有個股鉅額交易資料</td></tr>`}</table></div>${srcLine(["twse_block","tpex_block"])}</div>
+    <div class="card"><div class="b">處置中（${pun.length}）／今日注意股（${noti.length}）</div><div class="wrap"><table><tr><th class="l">代號</th><th class="l">名稱</th><th class="l">狀態</th><th class="l">期間／原因</th></tr>
+     ${pun.map(p=>`<tr><td class="l"><a href="#" data-go="${p.code}">${p.code}</a></td><td class="l">${esc(p.name)}</td><td class="l"><span class="tag sev3">處置</span>${esc(p.act)}</td><td class="l">${p.from} ～ ${p.to}</td></tr>`).join("")}
+     ${noti.map(n=>`<tr><td class="l"><a href="#" data-go="${n.code}">${n.code}</a></td><td class="l">${esc(n.name)}</td><td class="l"><span class="tag sev1">注意</span></td><td class="l" style="white-space:normal">${esc(n.why)}</td></tr>`).join("")}</table></div>${srcLine(["twse_punish","tpex_punish","twse_notice","tpex_notice"])}</div></div>`;
+}
+async function vSt(){
+  const form = `<div class="card">個股代號：<input id="code" value="${esc(S.code)}" placeholder="例如 2330" size="10"> <button class="act" id="goSt">查詢</button></div>`;
+  if (!S.code) return form + `<div class="card mut">輸入上市或上櫃股票代號，看每日籌碼歷史、借券成交明細、鉅額與注意／處置紀錄。</div>`;
+  const s = stock(S.code), sh = await J("hist/" + S.code.slice(0,2) + ".json"), h = sh?.stocks?.[S.code];
+  if (!s && !h) return form + `<div class="card">找不到 ${esc(S.code)}。全市場日檔只收上市、上櫃的股票與 ETF；權證請到「分點追蹤」查。</div>`;
+  const hc = sh?.cols||[], dates = Object.keys(h||{}).sort().reverse();
+  const g = (d,k) => h[d][hc.indexOf(k)];
+  const maxAbs = k => Math.max(1, ...dates.map(d=>Math.abs(g(d,k)||0)));
+  const bar = (v, mx) => v==null?"":`<span class="bar" style="width:${Math.round(Math.abs(v)/mx*40)}px;background:${v>0?"var(--up)":"var(--dn)"}"></span>`;
+  const mf = maxAbs("f"), mt = maxAbs("t");
+  const rows = dates.map(d=>{ const mb=g(d,"mb"), mp=g(d,"mp"), sb=g(d,"sb"), v=g(d,"v"), dv=g(d,"dv");
+    return `<tr><td class="l">${d}</td><td>${fmt(g(d,"c"),2)}</td><td>${sg(g(d,"pc"),2)}</td><td>${fmt(v)}</td><td>${sg(g(d,"f"))}${bar(g(d,"f"),mf)}</td><td>${sg(g(d,"t"))}${bar(g(d,"t"),mt)}</td><td>${sg(g(d,"d"))}</td><td>${sg(g(d,"h"))}</td>
+     <td>${fmt(mb)}</td><td>${sg(mb!=null&&mp!=null?mb-mp:null)}</td><td>${fmt(sb)}</td><td>${mb?fmt(sb/mb*100,1):"—"}</td><td>${fmt(g(d,"ls"))}</td><td>${fmt(g(d,"lr"))}</td><td>${fmt(g(d,"lb"))}</td><td>${v&&dv!=null?fmt(dv/v*100,1):"—"}</td><td>${g(d,"sd")?fmt(g(d,"sd")):"—"}</td><td>${fmt(g(d,"q"),2)}</td><td>${g(d,"wc")?fmt(g(d,"wc")/1e4):"—"}</td><td>${g(d,"wp")?fmt(g(d,"wp")/1e4):"—"}</td></tr>`}).join("");
+  const pre = s?.m==="上櫃" ? "tpex_" : "twse_";
+  let deals = [];
+  for (const d of (S.meta?.sbl_days||[]).slice(-20)) { const f = await J("sbl/"+d+".json"); (f?.rows||[]).filter(r=>r[0]===S.code).forEach(r=>deals.push([f.date,...r])); }
+  deals.reverse();
+  const mine = (S.an?.items||[]).filter(a=>a.code===S.code), bl = (S.day?.blocks||[]).filter(b=>b.code===S.code);
+  return form + `<div class="card"><span class="b" style="font-size:16px">${esc(S.code)} ${esc(s?.n||"")}</span> <span class="mut">${s?.m||""}</span>　${fmt(s?.c,2)} ${sg(s?.ch,2)}（${sg(s?.pc,2)}%）　${star(S.code)}　<a href="#" data-br="${S.code}">看分點 →</a>
+    <div style="margin-top:6px">${mine.map(a=>`<span class="tag sev${a.sev}">${esc(a.title)}</span>`).join("")||'<span class="mut">今日無異狀</span>'}</div></div>
+   <div class="card"><div class="b">每日籌碼歷史（${dates.length} 個交易日，單位：張；權證為萬元）</div><div class="wrap"><table><tr><th class="l">日期</th><th>收盤</th><th>漲跌%</th><th>成交量</th><th>外資</th><th>投信</th><th>自營</th><th>避險</th><th>融資餘額</th><th>融資增減</th><th>融券餘額</th><th>券資比%</th><th>借券賣出</th><th>還券</th><th>借券賣出餘額</th><th>當沖比%</th><th>券差</th><th>外資持股%</th><th>認購(萬)</th><th>認售(萬)</th></tr>${rows}</table></div>
+    <div class="sub">歷史從開始收集那天起累積${S.meta?.hist_from?"（目前最早 "+S.meta.hist_from+"）":""}；更早的日期要另外補抓。</div>${srcLine([pre+"quotes",pre+"inst",pre+"margin",pre+"sbl",pre+"dt",pre+"gap",pre+"qfii","twse_wc","twse_wp"], "各列日期")}</div>
+   <div class="grid2"><div class="card"><div class="b">借券成交明細（近 ${(S.meta?.sbl_days||[]).length} 個交易日）</div><div class="wrap"><table><tr><th class="l">成交日</th><th class="l">方式</th><th>數量</th><th>費率%</th><th class="l">約定還券日</th><th>天數</th></tr>
+     ${deals.map(r=>`<tr><td class="l">${r[0]}</td><td class="l">${esc(r[3])}</td><td>${fmt(r[4])}</td><td>${fmt(r[5],2)}</td><td class="l">${esc(r[6])}</td><td>${fmt(r[7])}</td></tr>`).join("")||`<tr><td colspan=6 class="l mut">這段期間沒有借券成交</td></tr>`}</table></div>
+     <div class="sub">定價／競價是透過證交所借券系統撮合，議借是雙方自己談；費率高代表券難借。數量單位依來源欄位（交易單位＝張）。</div>${srcLine(["sbl_deals"],"各列成交日")}</div>
+    <div class="card"><div class="b">今日鉅額交易</div><div class="wrap"><table><tr><th class="l">交易別</th><th>成交價</th><th>張數</th><th>金額(億)</th></tr>${bl.map(b=>`<tr><td class="l">${esc(b.type)}</td><td>${fmt(b.px,2)}</td><td>${fmt(b.lots)}</td><td>${fmt(b.amt/1e8,2)}</td></tr>`).join("")||`<tr><td colspan=4 class="l mut">無</td></tr>`}</table></div>${srcLine([pre+"block"])}</div></div>`;
+}
+function parseBranchHTML(text){
+  const doc = new DOMParser().parseFromString(text, "text/html"), buy=[], sell=[], n = x => { const v=parseFloat(String(x).replace(/[,%\s]/g,"")); return isNaN(v)?null:v; };
+  doc.querySelectorAll("tr").forEach(tr=>{ const td=[...tr.children].filter(e=>e.tagName==="TD"); if (td.length!==10) return;
+    [[buy,0],[sell,5]].forEach(([arr,o])=>{ const name=td[o].textContent.trim(), b=n(td[o+1].textContent), net=n(td[o+3].textContent); if(!name||b==null||net==null) return;
+      const m=(td[o].querySelector("a")?.getAttribute("href")||"").match(/[?&]b=(\w+)/); arr.push({name,id:m?m[1]:"",b,s:n(td[o+2].textContent),net,pct:n(td[o+4].textContent)}); }); });
+  const t = doc.body.textContent.replace(/\s+/g," "), grab = k => { const m=t.match(new RegExp(k+"\\s*([\\-\\d,\\.]+)")); return m?n(m[1]):null; }, u=t.match(/最後更新日[：:]\s*(\d{4}\/\d{1,2}\/\d{1,2})/);
+  return {buy,sell,sum_buy:grab("合計買超張數"),sum_sell:grab("合計賣超張數"),avg_buy:grab("平均買超成本"),avg_sell:grab("平均賣超成本"),asof:u?u[1]:""};
+}
+async function vBr(){
+  const cap = S.meta?.scan?.branch_cap, done = Object.keys(S.idx?.codes||{});
+  const head = `<div class="note"><b>分點資料不是全市場自動監控。</b>每天自動掃 <b>${cap??"—"} 檔</b>（今天實際 ${done.length} 檔：先放關注清單，再依當日異狀嚴重度補滿）；每檔抓近 1／5／10／20 日前 15 大買賣超分點。清單以外的代號用「即時查詢」補。</div>
+   <div class="card">股票或權證代號：<input id="bcode" value="${esc(S.bcode)}" placeholder="例如 2330 或 030001" size="12"> 期間：${["1","5","10","20"].map(n=>`<span class="chip ${S.bn===n?"on":""}" data-bn="${n}">近 ${n} 日</span>`).join("")} <button class="act" id="goBr">查詢</button>
+    <div class="sub" style="margin-top:6px">今日已掃：${done.map(c=>`<a href="#" data-br="${c}">${c}</a>`).join("　")||"—"}</div></div>`;
+  const atlas = `<div class="card"><div class="b">分點圖鑑（六類）</div><div class="sub">「事實」可查證；「市場標籤」是市場慣稱；「資料比對」是程式比對名稱。右欄的推測都只是假設，不能當證據。</div>
+   <table><tr><th class="l">類別</th><th class="l">性質</th><th class="l">怎麼認定</th><th class="l">目的推測（非事實）</th></tr>${ATLAS.map(a=>`<tr><td class="l b">${a.name}</td><td class="l"><span class="tag ${a.kind==="事實"?"fact":"lore"}">${a.kind}</span></td><td class="l" style="white-space:normal">${a.what}${a.list?"<br><span class='mut'>目前名單："+a.list.join("、")+"</span>":""}</td><td class="l"><div class="infer">${a.infer}</div></td></tr>`).join("")}</table></div>`;
+  if (!S.bcode) return head + atlas;
+  let b = await J("branch/" + S.bcode + ".json"), live = "";
+  if (!b && CFG.api) { try { const r = await fetch(`${CFG.api}/branch?code=${encodeURIComponent(S.bcode)}`); if (r.ok) { const j = await r.json(); b = {code:S.bcode, date:S.meta?.date, periods:Object.fromEntries(Object.entries(j.pages).map(([k,v])=>[k,parseBranchHTML(v)])), src:j.src, live:true}; if(!b.periods["1"]?.buy?.length) b=null; } } catch(e){} }
+  if (!b) return head + `<div class="card"><b>${esc(S.bcode)}</b> 不在今天的自動掃描名單內${CFG.api?"，即時查詢也沒有取得資料（代號可能不存在，或來源暫時連不上）":""}。<br>
+    ${CFG.repo?`可以：<a target="_blank" rel="noopener" href="https://github.com/${CFG.repo}/actions/workflows/${CFG.workflow}">到 GitHub 按 Run workflow，在「分點即時查詢」欄填 ${esc(S.bcode)}</a>（約 1–2 分鐘後重新整理本頁），`:""}或直接看來源頁：<a target="_blank" rel="noopener" href="https://fubon-ebrokerdj.fbs.com.tw/z/zc/zco/zco.djhtm?a=${encodeURIComponent(S.bcode)}">主力進出 ${esc(S.bcode)}</a></div>` + atlas;
+  const p = b.periods[S.bn] || b.periods["1"], s = stock(S.bcode), p1 = b.periods["1"], p20 = b.periods["20"], prev = b.prev1;
+  const read = [];
+  const main = (p.sum_buy||0) - (p.sum_sell||0);
+  if (p.sum_buy!=null) read.push(["事實", `前 15 大買超合計 ${fmt(p.sum_buy)} 張、前 15 大賣超合計 ${fmt(p.sum_sell)} 張，差額 ${main>0?"+":""}${fmt(main)} 張。`]);
+  if (p.avg_buy && s?.c) { const g=(s.c/p.avg_buy-1)*100; read.push(["事實", `買超分點平均成本 ${fmt(p.avg_buy,2)}、賣超分點平均成本 ${fmt(p.avg_sell,2)}；收盤 ${fmt(s.c,2)}，${g>=0?"高於":"低於"}買方均價 ${fmt(Math.abs(g),1)}%。`]); read.push(["推測", g>=3?"近期買方帳上有獲利，短線有調節誘因。":g<=-3?"近期買方帳上套牢，反彈到成本區可能有解套賣壓。":"股價在買方成本附近，成本區是觀察支撐／壓力的位置。"]); }
+  const t1 = p.buy[0]; if (t1 && t1.pct>=8) read.push(["事實", `買超第一名「${t1.name}」一個分點就佔成交量 ${fmt(t1.pct,1)}%，集中度偏高。`]);
+  const swing = [];
+  if (prev) (prev.buy||[]).slice(0,10).forEach(x=>{ const y=(p1.sell||[]).find(z=>z.name===x.name); if (y && y.net>=x.net*0.5 && x.net>=100) swing.push(`${x.name}（${prev.date} 買超 ${fmt(x.net)} → ${b.date} 賣超 ${fmt(y.net)}）`); });
+  if (swing.length) { read.push(["事實", "前一次掃描買超、這次轉賣超的分點："+swing.join("；")+"。"]); read.push(["推測","這是隔日沖的典型進出型態；也可能只是短線調節。"]); }
+  if (p20 && S.bn!=="20") { const flip = (p20.buy||[]).slice(0,5).filter(x=>(p1.sell||[]).slice(0,5).some(z=>z.name===x.name)).map(x=>x.name); if (flip.length) { read.push(["事實", `近 20 日前五大買超分點中，${flip.join("、")} 今天出現在前五大賣超。`]); read.push(["推測","波段買方開始調節，可能是獲利了結。"]); } }
+  const inferOf = (name, side) => { const tg = tagsOf(name, S.bcode); if (!tg.length) return ""; return tg.map(a=>a.infer).join(" "); };
+  const tb = (rows, side) => `<div class="card"><div class="b">${side==="buy"?"買超":"賣超"}前 ${rows.length} 大分點</div><div class="wrap"><table><tr><th class="l">分點</th><th>買進</th><th>賣出</th><th>${side==="buy"?"買超":"賣超"}</th><th>佔成交%</th><th class="l">身分（事實／標籤）</th><th class="l">目的推測（非證據）</th></tr>
+    ${rows.map(x=>{const tg=tagsOf(x.name,S.bcode); const inf=inferOf(x.name); return `<tr><td class="l b">${esc(x.name)}</td><td>${fmt(x.b)}</td><td>${fmt(x.s)}</td><td class="b ${side==="buy"?"up":"dn"}">${fmt(x.net)}</td><td>${fmt(x.pct,2)}</td><td class="l">${tg.map(a=>`<span class="tag ${a.kind==="事實"?"fact":"lore"}" title="${a.kind}">${a.name}</span>`).join("")||'<span class="mut">一般分點</span>'}</td><td class="l" style="min-width:260px">${inf?`<div class="infer">${inf}</div>`:""}</td></tr>`}).join("")}</table></div></div>`;
+  return head + `<div class="card"><span class="b" style="font-size:16px">${esc(S.bcode)} ${esc(s?.n||"")}</span>　近 ${S.bn} 日　${s?`收盤 ${fmt(s.c,2)} ${sg(s.pc,2)}%`:""}　${b.live?'<span class="tag sev2">即時查詢</span>':'<span class="tag sev1">每日掃描</span>'}
+    <div class="grid2" style="margin-top:8px"><div><div class="sub">主力平均成本（來源頁計算：買賣金額 ÷ 張數）</div><div style="font-size:18px" class="b">買超均價 ${fmt(p.avg_buy,2)}　賣超均價 ${fmt(p.avg_sell,2)}</div></div>
+    <div><div class="sub">前 15 大買超合計 − 前 15 大賣超合計</div><div style="font-size:18px" class="b">${sg(main)} 張</div></div></div>
+    <div style="margin-top:8px"><div class="b">異常判讀</div>${read.map(([k,t])=>k==="事實"?`<div><span class="tag fact">事實</span>${esc(t)}</div>`:`<div class="infer" style="margin:2px 0 6px 0"><b>推測</b>　${esc(t)}</div>`).join("")||'<div class="mut">沒有特別突出的型態。</div>'}</div>
+    <div class="src">來源：<a target="_blank" rel="noopener" href="${esc(b.src||"")}">富邦證券 e 點通（嘉實資訊）主力進出</a>｜資料日 ${esc(p.asof||b.date||"")}｜分點統計為各分點買賣張數，無法得知分點背後的實際投資人。</div></div>
+   <div class="note">下表「目的推測」欄是依分點身分與進出型態做的假設，和左邊的事實欄分開呈現，<b>不能當作任何人操作意圖的證據</b>。</div>` + tb(p.buy,"buy") + tb(p.sell,"sell") + atlas;
+}
+function vWl(){
+  const w = watch();
+  return `<div class="card">加入代號：<input id="wadd" placeholder="例如 2330" size="10"> <button class="act" id="goW">加入</button>　<span class="sub">清單存在這個瀏覽器裡。要讓「每日分點掃描」優先掃這些檔，需把代號寫進存放庫的 config/watchlist.txt。</span>
+    <div style="margin-top:6px"><textarea id="wtext" rows="2" style="width:100%;font:inherit" placeholder="整批貼上代號（空白或逗號分隔）">${w.join(" ")}</textarea><button class="ghost" id="wsave">整批儲存</button></div></div>
+   <div class="card"><div class="wrap"><table><tr><th class="l">代號</th><th class="l">名稱</th><th>收盤</th><th>漲跌%</th><th>外資</th><th>投信</th><th>融資增減</th><th>券資比%</th><th>借券賣出</th><th>當沖比%</th><th>外資持股%</th><th class="l">今日異狀</th><th></th></tr>
+   ${w.map(c=>{const s=stock(c)||{}; const a=(S.an?.items||[]).filter(x=>x.code===c); return `<tr><td class="l"><a href="#" data-go="${c}">${c}</a></td><td class="l">${esc(s.n||"（無資料）")}</td><td>${fmt(s.c,2)}</td><td>${sg(s.pc,2)}</td><td>${sg(s.f)}</td><td>${sg(s.t)}</td><td>${sg(s.mb!=null&&s.mp!=null?s.mb-s.mp:null)}</td><td>${s.mb?fmt(s.sb/s.mb*100,1):"—"}</td><td>${fmt(s.ls)}</td><td>${s.v&&s.dv!=null?fmt(s.dv/s.v*100,1):"—"}</td><td>${fmt(s.q,2)}</td><td class="l">${a.map(x=>`<span class="tag sev${x.sev}">${esc(x.title)}</span>`).join("")}</td><td><a href="#" data-br="${c}">分點</a> ${star(c)}</td></tr>`}).join("")||`<tr><td colspan=13 class="l mut">還沒有關注的股票。在任何一頁按 ☆ 就會加進來。</td></tr>`}</table></div>${srcLine(["twse_inst","tpex_inst","twse_margin","tpex_margin","twse_sbl","tpex_sbl"])}</div>`;
+}
+function vSys(){
+  const m = S.meta||{}, sc = m.scan||{};
+  const upd = CFG.api ? `<button class="act" id="refresh">立刻手動更新</button>` : CFG.repo ? `<a class="act" style="text-decoration:none;display:inline-block" target="_blank" rel="noopener" href="https://github.com/${CFG.repo}/actions/workflows/${CFG.workflow}">手動更新（到 GitHub 按 Run workflow）</a>` : `<span class="mut">尚未設定手動更新的連結</span>`;
+  return `<div class="card"><div class="b">更新</div>自動：平日 21:40（台灣時間）。最近一次：${esc(m.updated_at||"—")}，資料日 ${esc(m.date||"—")}${m.note?"　"+esc(m.note):""}　${upd}
+    <div class="sub">21:40 是因為融資融券約 21:00、借券賣出餘額約 20:30 與 22:30、外資持股約 18:00 與 22:00 才公布；GitHub 排程常會晚幾分鐘到半小時起跑。</div></div>
+   <div class="card"><div class="b">自動監控範圍（請照這裡的數字理解，不是每一檔每一項都自動監控）</div>
+    <table><tr><th class="l">項目</th><th class="l">範圍</th><th class="l">說明</th></tr>
+    <tr><td class="l">三大法人、融資融券、借券賣出、當沖、當沖券差、外資持股、鉅額、注意／處置、權證依標的彙總</td><td class="l b">全市場（今天 ${fmt(m.stocks)} 檔）</td><td class="l" style="white-space:normal">交易所每天公布整包資料，一次抓完。某個來源當天失敗會顯示在下表，該項目當天就沒有。</td></tr>
+    <tr><td class="l">異狀通報</td><td class="l b">普通股、成交量 ≥ 300 張</td><td class="l" style="white-space:normal">ETF、權證、成交量太小的不算異狀（比率會失真）。</td></tr>
+    <tr><td class="l">券商分點</td><td class="l b">每日上限 ${sc.branch_cap??"—"} 檔 × ${(sc.periods||[]).length} 個期間（今天 ${sc.branch_done??"—"} 檔）</td><td class="l" style="white-space:normal">分點沒有官方整包資料，只能一檔一檔查。名單：${esc(sc.rule||"")}。其餘用即時查詢。</td></tr>
+    <tr><td class="l">個股歷史</td><td class="l b">${m.hist_days??"—"} 個交易日（最早 ${esc(m.hist_from||"—")}）</td><td class="l" style="white-space:normal">從開始收集起每天累積，最多保留 60 個交易日在網頁上。</td></tr></table></div>
+   <div class="card"><div class="b">資料來源狀態（資料日 ${esc(m.date||"—")}）</div><div class="wrap"><table><tr><th class="l">來源</th><th class="l">市場</th><th class="l">狀態</th><th>筆數</th><th class="l">備註</th><th class="l">連結</th></tr>
+    ${(m.sources||[]).map(s=>`<tr><td class="l">${esc(s.name)}</td><td class="l">${s.mkt}</td><td class="l"><span class="tag ${s.status==="正常"?"fact":s.status==="失敗"?"sev3":"sev2"}">${s.status}</span></td><td>${fmt(s.rows)}</td><td class="l" style="white-space:normal">${esc(s.note)}</td><td class="l"><a href="${esc(s.url)}" target="_blank" rel="noopener">開啟</a></td></tr>`).join("")}</table></div></div>
+   <div class="card"><div class="b">異狀門檻</div><div style="white-space:normal" class="sub">法人：投信買賣超 ≥ 成交量 15% 且 ≥ 500 張（≥ 30% 且 ≥ 2,000 張為高），外資 ≥ 25% 且 ≥ 2,000 張（≥ 40% 且 ≥ 5,000 張為高），或連續 5 日同向且當日 ≥ 300 張、≥ 成交量 5%（列為中）；三大法人同向且合計 ≥ 15%。融資：單日增減 ≥ 8% 且 ≥ 500 張（≥ 20% 為高）；券資比 ≥ 30%（≥ 60% 為高）；融券單日增 ≥ 30% 且 ≥ 300 張。借券：當日借券賣出 ≥ 成交量 15% 且 ≥ 500 張（≥ 30% 為高）；還券 ≥ 前日餘額 10% 且 ≥ 500 張。當沖比 ≥ 60%（≥ 75% 為高，成交量 ≥ 3,000 張）。當沖券差 ≥ 10 張為低、≥ 50 張為中、≥ 200 張為高。外資持股單日變動 ≥ 0.5 個百分點（≥ 1 為高）。權證：標的權證成交 ≥ 5,000 萬且認購 ≥ 90% 或 ≤ 40%。鉅額：≥ 1 億（≥ 5 億或偏離收盤 3% 為中，≥ 20 億或偏離 5% 為高）。同一檔觸發 3 類以上升一級。</div></div>`;
+}
+async function render(){
+  $("#nav").innerHTML = TABS.map(([k,v])=>`<button class="${S.tab===k?"on":""}" data-tab="${k}">${v}${k==="an"&&S.an?`（${new Set(S.an.items.map(x=>x.code)).size} 檔）`:""}</button>`).join("");
+  const v = {an:vAn, mk:vMk, st:vSt, br:vBr, wl:vWl, sys:vSys}[S.tab];
+  $("#main").innerHTML = S.meta ? await v() : `<div class="card">還沒有資料。收集器第一次跑完之後這裡才會有內容（見「資料狀態」）。</div>`;
+}
+document.addEventListener("click", e=>{ const t=e.target.closest("[data-tab],[data-sev],[data-type],[data-fwl],[data-go],[data-br],[data-bn],[data-w],#goSt,#goBr,#goW,#wsave,#refresh"); if(!t) return; const d=t.dataset;
+  if (t.tagName==="A"&&t.getAttribute("href")==="#") e.preventDefault();
+  if (d.tab) S.tab=d.tab; else if (d.sev) { const s=+d.sev; S.fsev.has(s)?S.fsev.delete(s):S.fsev.add(s); } else if (d.type) { S.ftype.has(d.type)?S.ftype.delete(d.type):S.ftype.add(d.type); }
+  else if (d.fwl) S.fwl=!S.fwl; else if (d.go) { S.code=d.go; S.tab="st"; } else if (d.br) { S.bcode=d.br; S.tab="br"; } else if (d.bn) { S.bn=d.bn; if($("#bcode")) S.bcode=$("#bcode").value.trim(); }
+  else if (d.w) return toggleWatch(d.w); else if (t.id==="goSt") S.code=$("#code").value.trim().toUpperCase(); else if (t.id==="goBr") S.bcode=$("#bcode").value.trim().toUpperCase();
+  else if (t.id==="goW") { const c=$("#wadd").value.trim().toUpperCase(); if(c&&!watch().includes(c)) setWatch(watch().concat(c)); }
+  else if (t.id==="wsave") setWatch([...new Set($("#wtext").value.toUpperCase().split(/[\s,，、]+/).filter(Boolean))]);
+  else if (t.id==="refresh") { t.textContent="已送出，約 5–8 分鐘後重新整理"; t.disabled=true; fetch(CFG.api+"/refresh",{method:"POST"}).then(r=>{ if(!r.ok) t.textContent="送出失敗（"+r.status+"）"; }).catch(()=>t.textContent="送出失敗"); return; }
+  window.scrollTo(0,0); render(); });
+document.addEventListener("change", e=>{ if (e.target.id==="metric") { S.metric=e.target.value; render(); } });
+document.addEventListener("keydown", e=>{ if (e.key==="Enter" && ["code","bcode","wadd"].includes(e.target.id)) $({code:"#goSt",bcode:"#goBr",wadd:"#goW"}[e.target.id]).click(); });
+(async()=>{
+  S.meta = await J("meta.json");
+  if (S.meta?.date) { [S.day, S.an, S.idx, S.company] = await Promise.all([J("day/"+S.meta.date.replace(/-/g,"")+".json"), J("anomalies.json"), J("branch_index.json"), J("company.json")]); }
+  const bad = (S.meta?.sources||[]).filter(s=>s.status==="失敗").length;
+  $("#stamp").innerHTML = S.meta ? `資料日 <b>${S.meta.date}</b>　更新於 ${S.meta.updated_at?.replace("T"," ").slice(0,16)}　${fmt(S.meta.stocks)} 檔${bad?`　<span class="up">${bad} 個來源失敗</span>`:""}　<span class="mut">漲紅跌綠</span>` : "尚無資料";
+  const hp = new URLSearchParams(location.hash.slice(1)); if (hp.get("tab")) S.tab = hp.get("tab"); if (hp.get("code")) { S.code = S.bcode = hp.get("code"); } if (hp.get("n")) S.bn = hp.get("n");
+  if (window.CHIPS_DEMO) $("#demo").innerHTML = `<div class="demo">示範畫面：所有股票名稱與數字都是虛構的，只用來看版面與功能，不是真實行情</div>`;
+  render();
+})();
+</script></body></html>
