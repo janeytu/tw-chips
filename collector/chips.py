@@ -581,7 +581,7 @@ def anomalies(stocks, extra, hist):
             big = (share >= 15 and abs(net) >= 500) if key == "t" else (share >= 25 and abs(net) >= 2000)
             high = (share >= 30 and abs(net) >= 2000) if key == "t" else (share >= 40 and abs(net) >= 5000)
             if big or (n >= 5 and abs(net) >= 300 and share >= 5):
-                sev = 3 if high or n >= 8 else 2
+                sev = 3 if high else 2          # 連續天數只會列為「中」，要量夠大才是「高」
                 act = "買超" if net > 0 else "賣超"
                 txt = "%s今天%s %s 張，佔當日成交量 %s%%" % (who, act, fmt(abs(net)), fmt(share, 1))
                 if n >= 3:
