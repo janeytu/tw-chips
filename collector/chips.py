@@ -44,6 +44,12 @@ def _get(url, enc="utf-8"):
                 raw = r.read()
             _last[host] = time.time()
             return raw.decode(enc, "replace")
+        except urllib.error.HTTPError as e:
+            _last[host] = time.time()
+            if 400 <= e.code < 500 and e.code != 429:     # 網址不存在之類：重試也沒用
+                raise RuntimeError("HTTP %s" % e.code)
+            err = e
+            time.sleep(6 * (n + 1))
         except Exception as e:               # 逾時或被限流：等一下再試
             err = e
             _last[host] = time.time()
