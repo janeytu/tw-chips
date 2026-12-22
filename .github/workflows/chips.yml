@@ -1,0 +1,74 @@
+name: 籌碼異狀觀察
+
+# cron 是 UTC：13:40 UTC = 台灣時間 21:40，週一到週五
+on:
+  schedule:
+    - cron: '40 13 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      codes:
+        description: '分點即時查詢：填股票或權證代號（逗號分隔，最多 20 檔）。留空 = 完整更新'
+        required: false
+        default: ''
+      backfill:
+        description: '補抓前 N 個交易日的歷史（第一次建議填 20，之後填 0）'
+        required: false
+        default: '0'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: chips
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: 取得程式
+        uses: actions/checkout@v4
+
+      - name: 取回上一次的資料（chips-data 分支）
+        run: |
+          if git fetch --depth 1 origin chips-data; then
+            git worktree add -B chips-data out FETCH_HEAD
+          else
+            git worktree add --detach out
+            cd out && git checkout --orphan chips-data && (git rm -rfq . || true)
+          fi
+
+      - name: 準備 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 收集籌碼資料
+        env:
+          CHIPS_DATA: out/data
+          CHIPS_CONFIG: config
+          BRANCH_CAP: '40'        # 每日自動掃分點的檔數上限
+          CODES: ${{ github.event.inputs.codes }}
+          BACKFILL: ${{ github.event.inputs.backfill }}
+        run: |
+          if [ -n "$CODES" ]; then
+            python collector/chips.py --codes "$CODES"
+          else
+            python collector/chips.py --backfill "${BACKFILL:-0}"
+          fi
+
+      - name: 發布資料與網頁
+        if: always()
+        run: |
+          cp site/index.html out/index.html
+          cd out
+          git config user.name "chips-bot"
+          git config user.email "chips-bot@users.noreply.github.com"
+          git add -A
+          if git rev-parse -q --verify HEAD >/dev/null; then
+            git commit -q --amend -m "籌碼資料 $(TZ=Asia/Taipei date '+%F %H:%M')" || true
+          else
+            git commit -q -m "籌碼資料 $(TZ=Asia/Taipei date '+%F %H:%M')"
+          fi
+          git push -f origin chips-data
