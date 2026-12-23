@@ -72,7 +72,7 @@ const ATLAS = [
  {id:"local", name:"地緣分點", kind:"資料比對", test:(n,code)=>{const a=S.company?.[code]; const s=n.split("-")[1]; return !!(a&&s&&s.length>=2&&a.includes(s.replace(/分公司$/,"").slice(0,2)));},
   what:"分點名稱裡的地名，和公司登記地址相符（例如公司在竹科、分點是「○○-竹科」）。純屬名稱比對。", infer:"可能是公司派、員工或在地大戶；地名相符也可能只是巧合。"}
 ];
-const tagsOf = (name, code) => ATLAS.filter(a => a.test(name, code));
+const tagsOf = (name, code) => { const n = name.replace(/證券$/, ""); return ATLAS.filter(a => a.test(n, code)); };   // 來源把總公司寫成「元大證券」
 
 /* ===== 各分頁 ===== */
 const TABS = [["an","異狀通報"],["mk","市場排行"],["st","個股籌碼"],["br","分點追蹤"],["wl","關注清單"],["sys","資料狀態"]];
