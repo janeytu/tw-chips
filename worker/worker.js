@@ -1,7 +1,7 @@
 // 台股籌碼異狀觀察：Cloudflare Worker（私人入口 + 分點即時查詢）
 // 這支程式貼一次就好；網頁與資料都從 GitHub 的 chips-data 分支讀，之後改版不用再貼。
 // Settings → Variables：
-//   REPO     = 例如 janeytu/twse-notion-new（必填）
+//   REPO     = 存放庫，預設 janeytu/tw-chips（可不填）
 //   BRANCH   = chips-data（可不填）
 //   GH_TOKEN = GitHub fine-grained token，勾 Secret。私人存放庫必填（Contents: Read）；
 //              要用網頁上的「立刻手動更新」再加 Actions: Read and write。
@@ -11,8 +11,7 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 
 export default {
   async fetch(req, env) {
-    const u = new URL(req.url), repo = env.REPO, br = env.BRANCH || "chips-data";
-    if (!repo) return new Response("還沒設定 REPO 變數", { status: 500 });
+    const u = new URL(req.url), repo = env.REPO || "janeytu/tw-chips", br = env.BRANCH || "chips-data";
     const gh = path => env.GH_TOKEN
       ? fetch(`https://api.github.com/repos/${repo}/contents/${path}?ref=${br}`, { headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: "application/vnd.github.raw+json", "User-Agent": "twchips" } })
       : fetch(`https://raw.githubusercontent.com/${repo}/${br}/${path}`, { cf: { cacheTtl: 60 } });
