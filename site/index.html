@@ -21,6 +21,7 @@ th{font-weight:600;color:var(--mut);font-size:12px;text-align:right;position:sti
 input,select{font:inherit;padding:6px 8px;border:1px solid #d0d5dd;border-radius:6px}button.act{font:inherit;padding:6px 12px;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:6px;cursor:pointer}
 button.ghost{font:inherit;padding:3px 8px;border:1px solid #d0d5dd;background:#fff;border-radius:6px;cursor:pointer}
 .an{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:start}.an .t{font-weight:600}.an .x{grid-column:2/4;white-space:normal}
+.sig{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
 .facts span{display:inline-block;background:#f2f4f7;border-radius:4px;padding:0 6px;margin:2px 4px 0 0;font-size:12px}
 .note{background:#fffaeb;border:1px solid #fedf89;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px}
 .demo{background:#7a271a;color:#fff;text-align:center;padding:4px;font-size:13px}.bar{display:inline-block;height:8px;vertical-align:middle;border-radius:2px;margin-left:4px}
@@ -79,17 +80,27 @@ const TABS = [["an","異狀通報"],["mk","市場排行"],["st","個股籌碼"],
 const TYPES = ["法人","融資融券","借券","當沖","鉅額交易","券差","處置","注意股","外資持股","權證"];
 S.fsev = new Set([3,2,1]); S.ftype = new Set(); S.fwl = false; S.metric = "f";
 
+function anGroups(){
+  const by = new Map();
+  for (const a of (S.an?.items||[])) { if (!by.has(a.code)) by.set(a.code, []); by.get(a.code).push(a); }
+  return [...by.values()].map(items => ({ code: items[0].code, name: items[0].name, m: items[0].m, c: items[0].c, pc: items[0].pc,
+    sev: Math.max(...items.map(x=>x.sev)), types: [...new Set(items.map(x=>x.type))], items: items.slice().sort((x,y)=>y.sev-x.sev) }));
+}
 function vAn(){
-  const items = (S.an?.items||[]).filter(a => S.fsev.has(a.sev) && (!S.ftype.size||S.ftype.has(a.type)) && (!S.fwl||watch().includes(a.code)));
-  const sevName = {3:"高",2:"中",1:"低"}, cnt = s => (S.an?.items||[]).filter(a=>a.sev===s).length;
-  return `<div class="card"><div>嚴重度：${[3,2,1].map(s=>`<span class="chip ${S.fsev.has(s)?"on":""}" data-sev="${s}">${sevName[s]}（${cnt(s)}）</span>`).join("")}
+  // 每檔股票一張卡：當天觸發的訊號全部列在同一張裡，卡片嚴重度取其中最高的一項
+  const strip = t => t.replace(/（這檔今天同時觸發[^）]*）$/, ""), sevName = {3:"高",2:"中",1:"低"};
+  const all = anGroups(), cnt = s => all.filter(g=>g.sev===s).length;
+  const groups = all.filter(g => S.fsev.has(g.sev) && (!S.ftype.size || g.types.some(t=>S.ftype.has(t))) && (!S.fwl || watch().includes(g.code)))
+    .sort((a,b) => b.sev-a.sev || b.types.length-a.types.length || b.items.length-a.items.length || a.code.localeCompare(b.code));
+  return `<div class="card"><div>嚴重度：${[3,2,1].map(s=>`<span class="chip ${S.fsev.has(s)?"on":""}" data-sev="${s}">${sevName[s]}（${cnt(s)} 檔）</span>`).join("")}
    <span class="chip ${S.fwl?"on":""}" data-fwl="1">只看關注清單</span></div>
    <div>類別：${TYPES.map(t=>`<span class="chip ${S.ftype.has(t)?"on":""}" data-type="${t}">${t}</span>`).join("")}</div>
-   <div class="sub">嚴重度是規則算出來的（門檻見「資料狀態」），「白話」是通用判讀，不是買賣建議。普通股、日成交量 300 張以上才列入。</div></div>` +
-  (items.length ? items.map(a=>`<div class="card an"><div><span class="tag sev${a.sev}">${sevName[a.sev]}</span><span class="tag sev1">${a.type}</span></div>
-   <div class="t"><a href="#" data-go="${a.code}">${a.code} ${esc(a.name)}</a> <span class="mut">${a.m}</span>　${esc(a.title)}</div>
-   <div>${fmt(a.c,2)} ${sg(a.pc,2)}% ${star(a.code)}</div>
-   <div class="x">${esc(a.text)}<div class="facts">${Object.entries(a.facts||{}).filter(([k,v])=>v!=null).map(([k,v])=>`<span>${esc(k)} ${typeof v==="number"?fmt(v,Number.isInteger(v)?0:1):esc(v)}</span>`).join("")}</div>${srcLine(a.src, S.an.date)}</div></div>`).join("")
+   <div class="sub">每檔股票只出現一次，當天發生的訊號都列在同一張卡裡；卡片的嚴重度取其中最高的一項，同時觸發越多類的排越前面。「白話」是通用判讀，不是買賣建議。普通股、日成交量 300 張以上才列入；門檻見「資料狀態」。</div></div>` +
+  (groups.length ? groups.map(g=>`<div class="card"><div class="an"><div><span class="tag sev${g.sev}">${sevName[g.sev]}</span></div>
+   <div class="t"><a href="#" data-go="${g.code}">${g.code} ${esc(g.name)}</a> <span class="mut">${g.m}</span>　${g.types.map(t=>`<span class="tag sev1">${t}</span>`).join("")}<span class="mut" style="font-weight:400">${g.items.length} 項訊號${g.types.length>=3?"・"+g.types.length+" 類同時觸發":""}</span></div>
+   <div>${fmt(g.c,2)} ${sg(g.pc,2)}% ${star(g.code)} <a href="#" data-br="${g.code}">分點</a></div></div>
+   ${g.items.map(a=>`<div class="sig"><div><span class="tag sev${a.sev}">${sevName[a.sev]}</span><span class="tag sev1">${a.type}</span><b>${esc(a.title)}</b></div>
+     <div style="white-space:normal">${esc(strip(a.text))}</div><div class="facts">${Object.entries(a.facts||{}).filter(([k,v])=>v!=null).map(([k,v])=>`<span>${esc(k)} ${typeof v==="number"?fmt(v,Number.isInteger(v)?0:1):esc(v)}</span>`).join("")}</div>${srcLine(a.src, S.an.date)}</div>`).join("")}</div>`).join("")
    : `<div class="card mut">這個篩選條件下沒有異狀。</div>`);
 }
 const METRICS = {
@@ -211,7 +222,7 @@ function vSys(){
    <div class="card"><div class="b">異狀門檻</div><div style="white-space:normal" class="sub">法人：投信買賣超 ≥ 成交量 15% 且 ≥ 500 張（≥ 30% 且 ≥ 2,000 張為高），外資 ≥ 25% 且 ≥ 2,000 張（≥ 40% 且 ≥ 5,000 張為高），或連續 5 日同向且當日 ≥ 300 張、≥ 成交量 5%（列為中）；三大法人同向且合計 ≥ 15%。融資：單日增減 ≥ 8% 且 ≥ 500 張（≥ 20% 為高）；券資比 ≥ 30%（≥ 60% 為高）；融券單日增 ≥ 30% 且 ≥ 300 張。借券：當日借券賣出 ≥ 成交量 15% 且 ≥ 500 張（≥ 30% 為高）；還券 ≥ 前日餘額 10% 且 ≥ 500 張。當沖比 ≥ 60%（≥ 75% 為高，成交量 ≥ 3,000 張）。當沖券差 ≥ 10 張為低、≥ 50 張為中、≥ 200 張為高。外資持股單日變動 ≥ 0.5 個百分點（≥ 1 為高）。權證：標的權證成交 ≥ 5,000 萬且認購 ≥ 90% 或 ≤ 40%。鉅額：≥ 1 億（≥ 5 億或偏離收盤 3% 為中，≥ 20 億或偏離 5% 為高）。同一檔觸發 3 類以上升一級。</div></div>`;
 }
 async function render(){
-  $("#nav").innerHTML = TABS.map(([k,v])=>`<button class="${S.tab===k?"on":""}" data-tab="${k}">${v}${k==="an"&&S.an?`（${S.an.items.length}）`:""}</button>`).join("");
+  $("#nav").innerHTML = TABS.map(([k,v])=>`<button class="${S.tab===k?"on":""}" data-tab="${k}">${v}${k==="an"&&S.an?`（${new Set(S.an.items.map(x=>x.code)).size} 檔）`:""}</button>`).join("");
   const v = {an:vAn, mk:vMk, st:vSt, br:vBr, wl:vWl, sys:vSys}[S.tab];
   $("#main").innerHTML = S.meta ? await v() : `<div class="card">還沒有資料。收集器第一次跑完之後這裡才會有內容（見「資料狀態」）。</div>`;
 }
