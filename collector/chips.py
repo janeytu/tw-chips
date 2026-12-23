@@ -814,6 +814,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", help="YYYYMMDD，預設今天（台北時間）")
     ap.add_argument("--backfill", type=int, default=0, help="補抓前 N 個交易日（不含分點與借券明細）")
+    ap.add_argument("--skip-if-done", action="store_true", help="這個交易日已經收集過就直接結束（排程重複觸發用）")
     ap.add_argument("--codes", default="", help="只做分點即時查詢：逗號分隔的代號")
     a = ap.parse_args()
     now = dt.datetime.now(TW)
@@ -846,6 +847,10 @@ def main():
     if days and days[-1] != d and days[-1].strftime("%Y%m%d") + ".json" not in day_files():
         print("%s 沒有交易資料，改抓最近一個交易日 %s。" % (d, days[-1]))    # 例如半夜或假日手動更新
         d = days[-1]
+    if a.skip_if_done and days and days[-1] == d and meta.get("date") == d.isoformat() \
+            and d.strftime("%Y%m%d") + ".json" in day_files():
+        print("%s 已經收集過，這次排程不重跑。" % d)
+        return
     if not days or days[-1] != d:
         print("%s 不是交易日或資料還沒出來，保留上一次的結果。" % d)
         meta["checked_at"] = now.isoformat(timespec="minutes")
